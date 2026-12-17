@@ -1319,12 +1319,27 @@ const THEMES = {
 };
 const LOOK = { codeTheme: 'flexoki-dark', codeFont: 'JetBrainsMono Nerd Font', uiFont: 'JetBrainsMono Nerd Font', codeSize: 13, uiSize: 14, ligatures: true };
 const look = () => ({ ...LOOK, ...(S.prefs.look || {}) });
+// The same font has different names per platform (Nerd Fonts v3 on Windows: "JetBrainsMono NF", "… NFM").
+const CODE_FALLBACK = ['JetBrainsMono Nerd Font', 'JetBrainsMono NF', 'JetBrainsMono Nerd Font Mono', 'JetBrainsMono NFM',
+  'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'Fira Code', 'Consolas', 'DejaVu Sans Mono', 'Menlo'];
+const CANDIDATES = [...CODE_FALLBACK, 'JetBrainsMonoNL Nerd Font', 'JetBrainsMonoNL NF', 'CaskaydiaCove Nerd Font', 'CaskaydiaCove NF',
+  'Hack Nerd Font', 'Hack', 'FiraCode Nerd Font', 'Fira Mono', 'Source Code Pro', 'IBM Plex Mono', 'Iosevka', 'Ubuntu Mono',
+  'Roboto Mono', 'Inconsolata', 'Courier New', 'Lucida Console', 'MonoLisa', 'MonoLisa Nerd Font'];
+// Is a font installed where the page is drawn (the browser's OS)? Compare text widths against plain fallbacks.
+const _fc = document.createElement('canvas').getContext('2d');
+function fontInstalled(name) {
+  const t = 'mmmmmmmmmmlli10OO@#WW', w = f => { _fc.font = `72px ${f}`; return _fc.measureText(t).width; };
+  return ['monospace', 'serif', 'sans-serif'].some(b => w(`"${name}", ${b}`) !== w(b));
+}
+function firstInstalled(list) { return list.find(fontInstalled) || null; }
 function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}, ${a})`; }
 function applyLook() {
   const L = look(), t = THEMES[L.codeTheme] || THEMES['flexoki-dark'], r = document.documentElement.style;
   const q = f => `"${f}"`;
-  r.setProperty('--mono', `${q(L.codeFont)}, "JetBrainsMono Nerd Font", "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace`);
-  r.setProperty('--body', L.uiFont === 'Saira' ? '"Saira", system-ui, sans-serif' : `${q(L.uiFont)}, system-ui, sans-serif`);
+  const chain = [...new Set([L.codeFont, ...CODE_FALLBACK])].map(q).join(', ');
+  r.setProperty('--mono', `${chain}, ui-monospace, monospace`);
+  r.setProperty('--body', L.uiFont === 'Saira' ? '"Saira", system-ui, sans-serif'
+    : `${[...new Set([L.uiFont, ...CODE_FALLBACK])].map(q).join(', ')}, system-ui, sans-serif`);
   r.setProperty('--code-size', L.codeSize + 'px');
   r.setProperty('--ui-size', L.uiSize + 'px');
   r.setProperty('--liga', L.ligatures ? 'normal' : 'none');
@@ -1340,7 +1355,7 @@ async function showSettings() {
   let fonts = [];
   try { fonts = await api('/api/fonts'); } catch { }
   const L = look();
-  const set = (k, v) => { S.prefs.look = { ...look(), [k]: v }; savePrefs(); applyLook(); paint(); };
+  const set = (k, v) => { S.prefs.look = { ...look(), [k]: v }; savePrefs(); applyLook(); if (k.endsWith('Font')) showSettings(); else paint(); };
   const grid = h('div', { class: 'themes' });
   const paint = () => {
     grid.innerHTML = '';
@@ -1356,8 +1371,21 @@ async function showSettings() {
       grid.append(card);
     }
   };
-  const monos = [...new Set(['JetBrainsMono Nerd Font', 'JetBrains Mono', 'Cascadia Code', 'Consolas', ...fonts])];
-  const fontSel = (k, list) => sel(list.map(f => [f, f]), look()[k], v => set(k, v));
+  const avail = [...new Set([...CANDIDATES, ...fonts])].filter(fontInstalled);
+  const usedFor = k => { const v = look()[k]; return v === 'Saira' ? 'Saira' : fontInstalled(v) ? v : firstInstalled(CODE_FALLBACK) || 'the browser default monospace'; };
+  const fontSel = (k, list) => {
+    const cur = look()[k];
+    const opts = [...new Set([...(list.includes(cur) ? [] : [cur]), ...list])].map(f => [f, f + (f === 'Saira' || fontInstalled(f) ? '' : '  (not installed here)')]);
+    const s = sel([...opts, ['__other', 'Other… (type a name)']], cur, v => {
+      if (v !== '__other') return set(k, v);
+      const name = prompt('Font name exactly as installed (e.g. JetBrainsMono NF)', cur);
+      if (name && name.trim()) set(k, name.trim()); else paint();
+    });
+    const u = usedFor(k);
+    return h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center' } }, s,
+      h('span', { class: u === cur ? 'muted' : 'warn', style: { fontSize: '12px' } }, u === cur ? '✓ installed' : `not found here, showing ${u}`));
+  };
+  const monos = avail.length ? avail : ['JetBrainsMono Nerd Font'];
   const sizeSel = (k, list) => sel(list.map(n => [n, n + ' px']), look()[k], v => set(k, +v));
   const liga = h('input', { type: 'checkbox', checked: L.ligatures, onchange: e => set('ligatures', e.target.checked) });
   m.append(h('div', { class: 'page' }, h('div', { class: 'inner', style: { maxWidth: '1300px' } },
@@ -1366,7 +1394,7 @@ async function showSettings() {
       h('button', { class: 'btn ghost sm', onclick: restartServer, title: 'Reload the server (open sessions are reopened)' }, '⟳ Restart server')),
     h('div', { class: 'form', style: { maxWidth: '760px' } },
       h('label', {}, 'Code font'), fontSel('codeFont', monos),
-      h('label', {}, 'Text font'), fontSel('uiFont', [...new Set(['JetBrainsMono Nerd Font', 'Saira', ...monos])]),
+      h('label', {}, 'Text font'), fontSel('uiFont', [...new Set([...monos, 'Saira'])]),
       h('label', {}, 'Code size'), sizeSel('codeSize', [11, 12, 12.5, 13, 14, 15, 16]),
       h('label', {}, 'Text size'), sizeSel('uiSize', [13, 14, 15, 16, 17]),
       h('label', {}, 'Ligatures'), h('label', { class: 'switch' }, liga, h('span', { class: 'muted' }, 'join -> != => === into single symbols (JetBrains Mono)'))),
