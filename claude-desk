@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# claude-desk: a local web UI for your own Claude Code.
+#   claude-desk            start the server if needed and open the app window
+#   claude-desk --url      print a one-time login link (open it yourself, within 2 minutes)
+#   claude-desk --stop     stop the server (ends every open session; they stay in History)
+#   claude-desk --status   is it running?
+#   claude-desk --no-open  just make sure the server is running
+#   claude-desk --restart  stop + start (open sessions are reopened when started from the UI button)
+#
+# Browser: CLAUDE_DESK_BROWSER=/path/to/browser overrides the choice. Under WSL it opens
+# Chrome or Edge on the Windows side (WSL forwards localhost, so they reach the server).
+set -euo pipefail
+PORT="${CLAUDE_DESK_PORT:-7830}"
+URL="http://127.0.0.1:$PORT"
+DIR="$(dirname "$(readlink -f "$0")")"
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/claude-desk.log"
+LOGIN_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/claude-desk/login"
+
+alive() { curl -fs -m 1 -o /dev/null "$URL/icon.svg" 2>/dev/null; }
+is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
+
+start() {
+  alive && return 0
+  command -v uv >/dev/null || { echo "claude-desk needs uv: https://docs.astral.sh/uv/" >&2; exit 1; }
+  command -v claude >/dev/null || echo "claude-desk: warning: 'claude' is not on PATH; sessions will not start." >&2
+  mkdir -p "$(dirname "$LOG")"
+  (cd "$DIR" && setsid -f uv run --quiet "$DIR/server.py" --port "$PORT" >>"$LOG" 2>&1 </dev/null)
+  for _ in $(seq 150); do alive && break; sleep 0.1; done
+  alive || { echo "claude-desk: server did not start, see $LOG" >&2; tail -5 "$LOG" >&2; exit 1; }
+}
+
+# a one-time code the server accepts once, within 2 minutes; the real key never goes in a URL
+login_url() {
+  mkdir -p "$LOGIN_DIR"; chmod 700 "$LOGIN_DIR"
+  local code
+  code="$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
+  : >"$LOGIN_DIR/$code"
+  echo "$URL/?c=$code"
+}
+
+open_app() {
+  local u="$1" b
+  if [ -n "${CLAUDE_DESK_BROWSER:-}" ]; then setsid -f "$CLAUDE_DESK_BROWSER" --app="$u" >/dev/null 2>&1 </dev/null; return; fi
+  if is_wsl; then
+    for b in "/mnt/c/Program Files/Google/Chrome/Application/chrome.exe" \
+             "/mnt/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \
+             "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
+             "/mnt/c/Program Files/Microsoft/Edge/Application/msedge.exe"; do
+      if [ -x "$b" ]; then (cd /mnt/c && setsid -f "$b" --app="$u" >/dev/null 2>&1 </dev/null); return; fi
+    done
+    command -v wslview >/dev/null && { wslview "$u"; return; }
+    (cd /mnt/c && cmd.exe /c start "" "$u" >/dev/null 2>&1) && return
+  fi
+  for b in chromium google-chrome-stable google-chrome brave microsoft-edge; do
+    if command -v "$b" >/dev/null; then setsid -f "$b" --app="$u" >/dev/null 2>&1 </dev/null; return; fi
+  done
+  xdg-open "$u" >/dev/null 2>&1 || echo "Open this in a browser within 2 minutes: $u"
+}
+
+case "${1:-}" in
+  --stop)
+    if pkill -f "$DIR/server.py"; then
+      for _ in $(seq 50); do pgrep -f "$DIR/server.py" >/dev/null || break; sleep 0.1; done
+      if pgrep -f "$DIR/server.py" >/dev/null; then pkill -9 -f "$DIR/server.py"; sleep 0.3; fi
+      echo "claude-desk stopped"
+    else echo "claude-desk was not running"; fi
+    exit 0 ;;
+  --status) alive && echo "running on $URL" || echo "not running"; exit 0 ;;
+  --no-open) start; exit 0 ;;
+  --url) start; login_url; exit 0 ;;
+  --restart)  # used by the restart button: let the answer reach the browser, then stop + start
+    sleep 0.6
+    "$0" --stop >/dev/null
+    start
+    exit 0 ;;
+  "") ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+
+start
+open_app "$(login_url)"

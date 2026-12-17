@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Desk</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand"><div class="logo">CD</div><h1>Claude <span>Desk</span></h1><span class="grow"></span><button class="btn ghost icon sm" id="restartBtn" title="Restart the claude-desk server (open sessions are reopened)">⟳</button></div>
+    <button class="btn primary newb" id="newBtn" title="Ctrl+N">+ New session</button>
+    <div class="sec-h">Open <span class="grow"></span><span id="runCount" class="muted"></span></div>
+    <div id="runList"></div>
+    <div id="sessBox">
+      <div class="sec-h">History <span class="grow"></span><button class="link" id="sessRefresh" title="Refresh">refresh</button></div>
+      <input id="sessSearch" class="field" placeholder="Search sessions  (Ctrl+K)">
+      <div id="sessList"></div>
+    </div>
+    <nav id="sideNav">
+      <button class="btn ghost" data-view="skills">Skills</button>
+      <button class="btn ghost" data-view="docs">Instructions</button>
+      <button class="btn ghost" data-view="prompts">Prompts</button>
+      <button class="btn ghost" data-view="trash">Trash</button>
+      <button class="btn ghost" data-view="settings" style="grid-column: span 2">Settings</button>
+    </nav>
+  </aside>
+  <main id="main"></main>
+  <aside id="panel">
+    <div id="panelResize"></div>
+    <div class="tabs" id="tabs"></div>
+    <div id="panelBody"></div>
+  </aside>
+</div>
+<div class="toasts" id="toasts"></div>
+<script src="hl.js"></script>
+<script src="md.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

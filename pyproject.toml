@@ -1,0 +1,16 @@
+[project]
+name = "claude-desk"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk>=0.2.193",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
+    "watchfiles>=1.3.0",
+    "websockets>=17.4",
+]
+
+[tool.uv]
+# Use the source package of the SDK: the wheel bundles its own ~150 MB copy of the Claude Code
+# CLI, but claude-desk always runs the `claude` you already have on PATH.
+no-binary-package = ["claude-agent-sdk"]
